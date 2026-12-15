@@ -7,7 +7,7 @@
   <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="./assets/activity/stacked-compact-dark.png" width="360" />
   <source media="(max-width: 767px) and (prefers-color-scheme: light)" srcset="./assets/activity/stacked-compact-light.png" width="360" />
   <source media="(prefers-color-scheme: dark)" srcset="./assets/activity/stacked-wide-dark.png" />
-  <img src="./assets/activity/stacked-wide-light.png" width="800" alt="Total contributions 3,775 (Sep 9, 2025 – Present). Current streak 6 days (Dec 9 – Dec 14). Longest streak 27 days (May 26 – Jun 21). 2,684 stars, 2,405 commits, 164 pull requests, 98 issues filed, 40 public repositories." />
+  <img src="./assets/activity/stacked-wide-light.png" width="800" alt="Total contributions 3,795 (Sep 9, 2025 – Present). Current streak 7 days (Dec 9 – Dec 15). Longest streak 27 days (May 26 – Jun 21). 2,686 stars, 2,405 commits, 164 pull requests, 98 issues filed, 41 public repositories." />
 </picture>
 <!-- activity:end -->
 
