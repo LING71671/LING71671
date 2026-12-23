@@ -1,12 +1,17 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const directory = "assets/activity";
+const scale = 2;
+const maxAttempts = 4;
+const pngHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"); // PNG signature and IHDR
+const pngEnd = Buffer.from("0000000049454e44ae426082", "hex"); // IEND
 const palettes = {
   dark: {
     foreground: "#e6edf3", muted: "#9198a1", accent: "#3fb950", border: "#30363d",
@@ -117,29 +122,56 @@ function documentHtml({ metrics, highlights }, colors, layout, width) {
 </html>`;
 }
 
+async function captureScreenshot(browser, temporary, name, width, height) {
+  const url = pathToFileURL(join(temporary, `${name}.html`)).href;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Chrome can exit successfully without writing a screenshot. Never reuse an earlier file.
+    const base = join(temporary, `${name}-${attempt}`);
+    const png = `${base}.png`;
+    const started = Date.now();
+    let stderr = "";
+    try {
+      ({ stderr } = await run(browser, [
+        "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+        "--disable-background-networking", `--user-data-dir=${base}-chrome`,
+        "--default-background-color=00000000", `--force-device-scale-factor=${scale}`,
+        `--window-size=${width},${height}`, `--screenshot=${png}`, url,
+      ], { timeout: 30000, windowsHide: true }));
+
+      const image = await readFile(png);
+      if (!image.subarray(0, pngHeader.length).equals(pngHeader) ||
+          !image.subarray(-pngEnd.length).equals(pngEnd)) {
+        throw new Error(`Invalid or incomplete PNG (${image.length} bytes)`);
+      }
+      if (image.readUInt32BE(16) !== width * scale || image.readUInt32BE(20) !== height * scale) {
+        throw new Error(`Unexpected PNG size: ${image.readUInt32BE(16)}x${image.readUInt32BE(20)}`);
+      }
+      return image;
+    } catch (error) {
+      console.warn(`${name} attempt ${attempt}/${maxAttempts} failed after ${Date.now() - started}ms: ${error.message}`);
+      if (stderr.trim()) console.warn(stderr.trim());
+      if (attempt === maxAttempts) throw error;
+      await delay(500 * attempt);
+    }
+  }
+}
+
 export async function renderActivityOverview(stats, streak) {
   const data = activityData(stats, streak);
   const browser = process.env.PROFILE_CHROME || "google-chrome";
   const temporary = await mkdtemp(join(tmpdir(), "ling-profile-"));
-  const html = join(temporary, "activity.html");
-  const png = join(temporary, "activity.png");
   try {
     await mkdir(directory, { recursive: true });
     for (const [theme, colors] of Object.entries(palettes)) {
       for (const [layout, { width, height }] of Object.entries(layouts)) {
-        await writeFile(html, documentHtml(data, colors, layout, width));
-        await run(browser, [
-          "--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-          "--default-background-color=00000000", "--force-device-scale-factor=2",
-          `--window-size=${width},${height}`, `--screenshot=${png}`, pathToFileURL(html).href,
-        ], { timeout: 15000, windowsHide: true });
-        await copyFile(png, resolve(directory, `stacked-${layout}-${theme}.png`));
+        const name = `stacked-${layout}-${theme}`;
+        await writeFile(join(temporary, `${name}.html`), documentHtml(data, colors, layout, width));
+        const image = await captureScreenshot(browser, temporary, name, width, height);
+        await writeFile(join(directory, `${name}.png`), image);
       }
     }
   } finally {
-    await rm(html, { force: true });
-    await rm(png, { force: true });
-    await rmdir(temporary);
+    await rm(temporary, { recursive: true, force: true, maxRetries: 3 });
   }
 
   const highlights = data.highlights.map(({ label, value, unit, date }) =>
